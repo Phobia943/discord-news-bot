@@ -2,17 +2,39 @@
 
 ## Schnellstart-Anleitung
 
-### 1. Dependencies installieren
+### 1. Repository klonen
 
 ```bash
-npm install moment-timezone rss-parser
+git clone https://github.com/Phobia943/discord-news-bot.git
+cd discord-news-bot
 ```
 
-Die wichtigsten neuen Dependencies:
-- `moment-timezone@^0.5.45` - Für Zeitzonenbehandlung
-- `rss-parser@^3.13.0` - Für RSS Feed Parsing (sollte bereits vorhanden sein)
+### 2. Umgebungsvariablen einrichten
 
-### 2. Commands deployen
+```bash
+cp .env.example .env
+```
+
+Bearbeite dann die `.env` Datei und füge deine Discord-Credentials ein:
+- `DISCORD_TOKEN` - Dein Bot Token
+- `CLIENT_ID` - Deine Bot Client ID
+- `GUILD_ID` - Deine Server Guild ID
+
+Siehe [README.md](./README.md#3-umgebungsvariablen-konfigurieren) für Details, wie du diese Werte erhältst.
+
+### 3. Dependencies installieren
+
+```bash
+npm install
+```
+
+Die wichtigsten Dependencies:
+- `discord.js@^14.x` - Discord API Wrapper
+- `moment-timezone@^0.5.45` - Für Zeitzonenbehandlung
+- `rss-parser@^3.13.0` - Für RSS Feed Parsing
+- `node-cron@^4.x` - Task Scheduling
+
+### 4. Commands deployen
 
 ```bash
 node deploy-commands.js
@@ -30,7 +52,7 @@ Das registriert alle 10 Slash Commands:
 - ✅ /stats
 - ✅ /hilfe
 
-### 3. Bot starten
+### 5. Bot starten
 
 ```bash
 node index.js
@@ -42,7 +64,7 @@ Oder mit Docker:
 docker-compose up -d --build
 ```
 
-### 4. Initiale Konfiguration im Discord
+### 6. Initiale Konfiguration im Discord
 
 1. **News-Kanal setzen:**
    ```
@@ -383,11 +405,12 @@ In `config.json`:
 ## Checkliste für die Inbetriebnahme
 
 - [ ] Node.js 16+ installiert
-- [ ] Repository geklont/heruntergeladen
+- [ ] Repository geklont
+- [ ] `.env` Datei erstellt (`cp .env.example .env`)
+- [ ] `.env` Datei mit korrekten Discord-Credentials ausgefüllt
 - [ ] `npm install` ausgeführt
-- [ ] `.env` Datei erstellt mit korrekten Werten
 - [ ] `node deploy-commands.js` ausgeführt
-- [ ] Bot in Discord-Server eingeladen
+- [ ] Bot in Discord-Server eingeladen (mit korrekten Permissions)
 - [ ] Bot gestartet (`node index.js` oder `docker-compose up -d`)
 - [ ] `/setchannel` ausgeführt
 - [ ] Optional: `/zeitzone` und `/cron-zeit` konfiguriert

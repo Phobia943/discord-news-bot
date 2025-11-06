@@ -53,10 +53,18 @@ Ein vollautomatischer Discord-Bot für Simracing-News mit personalisierten Benac
 - Discord Bot Token
 - Docker (optional, für Container-Deployment)
 
-### 1. Repository klonen oder herunterladen
+### 1. Repository klonen
 
 ```bash
-cd "/home/daniel/KI_Tools/Claude/Coding/Simracing news bot"
+git clone git@github.com:Phobia943/discord-news-bot.git
+cd discord-news-bot
+```
+
+Oder per HTTPS:
+
+```bash
+git clone https://github.com/Phobia943/discord-news-bot.git
+cd discord-news-bot
 ```
 
 ### 2. Dependencies installieren
@@ -67,7 +75,13 @@ npm install
 
 ### 3. Umgebungsvariablen konfigurieren
 
-Erstelle eine `.env` Datei:
+Kopiere die Beispiel-Datei und fülle deine eigenen Werte ein:
+
+```bash
+cp .env.example .env
+```
+
+Bearbeite die `.env` Datei und ersetze die Platzhalter:
 
 ```env
 DISCORD_TOKEN=dein_discord_bot_token
@@ -78,9 +92,9 @@ GUILD_ID=deine_server_guild_id
 **So erhältst du diese Werte:**
 1. Gehe zum [Discord Developer Portal](https://discord.com/developers/applications)
 2. Erstelle eine neue Application oder wähle eine bestehende
-3. Bot Token: `Bot` → `Reset Token` → Token kopieren
-4. Client ID: `General Information` → `Application ID`
-5. Guild ID: Discord mit Developer Mode → Rechtsklick auf Server → `Server-ID kopieren`
+3. **Bot Token:** `Bot` → `Reset Token` → Token kopieren
+4. **Client ID:** `General Information` → `Application ID`
+5. **Guild ID:** In Discord den Developer Mode aktivieren (`Einstellungen` → `Erweitert` → `Entwicklermodus`), dann Rechtsklick auf deinen Server → `Server-ID kopieren`
 
 ### 4. Bot-Berechtigungen
 
@@ -477,5 +491,4 @@ Mögliche zukünftige Features:
 
 ## Credits
 
-Erstellt mit Claude Code
 Made with ❤️ for the Simracing Community
