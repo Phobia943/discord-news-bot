@@ -1,0 +1,33 @@
+{
+  "newsChannelId": "",
+  "timezone": "Europe/Berlin",
+  "dailyCronTime": "09:00",
+  "lastPostedGuid": null,
+  "userPreferences": {},
+  "newsStats": {
+    "totalPosted": 0,
+    "reactionStats": {},
+    "sourceStats": {},
+    "categoryStats": {}
+  },
+  "availableGames": [
+    "iRacing",
+    "Assetto Corsa Competizione",
+    "rFactor 2",
+    "Automobilista 2",
+    "RaceRoom Racing Experience",
+    "Gran Turismo",
+    "Forza Motorsport",
+    "Le Mans Ultimate",
+    "F1 23",
+    "Project Cars"
+  ],
+  "newsCategories": {
+    "update": ["update", "patch", "hotfix", "bugfix"],
+    "dlc": ["dlc", "content", "expansion", "add-on"],
+    "release": ["release", "launched", "available now", "out now"],
+    "announcement": ["announce", "announcement", "coming soon", "revealed"],
+    "event": ["event", "tournament", "championship", "competition", "race"],
+    "hardware": ["wheel", "pedal", "rig", "hardware", "peripheral"]
+  }
+}

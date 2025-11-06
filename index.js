@@ -1,0 +1,664 @@
+const fs = require('fs');
+const { Client, GatewayIntentBits, EmbedBuilder, ChannelType, ActionRowBuilder, StringSelectMenuBuilder } = require('discord.js');
+const cron = require('node-cron');
+const Parser = require('rss-parser');
+const moment = require('moment-timezone');
+require('dotenv').config();
+
+const client = new Client({
+    intents: [
+        GatewayIntentBits.Guilds,
+        GatewayIntentBits.GuildMessages,
+        GatewayIntentBits.MessageContent,
+        GatewayIntentBits.GuildMessageReactions,
+    ]
+});
+
+const parser = new Parser();
+const CONFIG_PATH = './config.json';
+
+// --- Configuration Management ---
+let config = {
+    newsChannelId: null,
+    timezone: 'Europe/Berlin',
+    dailyCronTime: '09:00',
+    lastPostedGuid: null,
+    userPreferences: {},
+    newsStats: {
+        totalPosted: 0,
+        reactionStats: {},
+        sourceStats: {},
+        categoryStats: {}
+    },
+    availableGames: [],
+    newsCategories: {}
+};
+
+/**
+ * Loads configuration from file with validation
+ */
+function loadConfig() {
+    try {
+        if (fs.existsSync(CONFIG_PATH)) {
+            const fileConfig = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+            config = { ...config, ...fileConfig };
+            console.log(`[CONFIG] Configuration loaded successfully`);
+            console.log(`[CONFIG] Timezone: ${config.timezone}`);
+            console.log(`[CONFIG] Daily news time: ${config.dailyCronTime}`);
+
+            // Validate timezone
+            if (!moment.tz.zone(config.timezone)) {
+                console.warn(`[CONFIG] Invalid timezone '${config.timezone}', falling back to 'Europe/Berlin'`);
+                config.timezone = 'Europe/Berlin';
+            }
+        } else {
+            console.warn('[CONFIG] No config.json found, using defaults');
+        }
+    } catch (error) {
+        console.error('[CONFIG] Error loading configuration:', error);
+    }
+}
+
+/**
+ * Saves configuration to file
+ */
+function saveConfig() {
+    try {
+        fs.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
+        console.log('[CONFIG] Configuration saved successfully');
+    } catch (error) {
+        console.error('[CONFIG] Error saving configuration:', error);
+    }
+}
+
+loadConfig();
+
+// RSS Feed URLs
+const feedUrls = [
+    'https://www.bsimracing.com/feed/',
+    'https://www.racedepartment.com/news/archive.rss',
+    'https://traxion.gg/feed/',
+    'https://www.iracing.com/feed/',
+    'https://studio-397.com/feed/'
+];
+
+// --- Utility Functions ---
+
+/**
+ * Categorizes a news item based on its title and content
+ * @param {Object} item - RSS feed item
+ * @returns {string} - Category name
+ */
+function categorizeNews(item) {
+    const text = (item.title + ' ' + (item.contentSnippet || '')).toLowerCase();
+
+    for (const [category, keywords] of Object.entries(config.newsCategories)) {
+        if (keywords.some(keyword => text.includes(keyword.toLowerCase()))) {
+            return category;
+        }
+    }
+
+    return 'general';
+}
+
+/**
+ * Checks if a news item matches user's favorite games
+ * @param {Object} item - RSS feed item
+ * @param {Array} favoriteGames - User's favorite games
+ * @returns {boolean} - True if matches
+ */
+function matchesFavoriteGames(item, favoriteGames) {
+    if (!favoriteGames || favoriteGames.length === 0) return false;
+
+    const text = (item.title + ' ' + (item.contentSnippet || '')).toLowerCase();
+    return favoriteGames.some(game => text.includes(game.toLowerCase()));
+}
+
+/**
+ * Gets all RSS feed items from configured sources
+ * @returns {Array} - All feed items sorted by date
+ */
+async function getAllFeedItems() {
+    console.log(`[RSS] Fetching news from ${feedUrls.length} RSS feeds...`);
+    const promises = feedUrls.map(url => parser.parseURL(url).catch(err => {
+        console.error(`[RSS] Failed to fetch feed: ${url} - ${err.message}`);
+        return null;
+    }));
+    const feeds = (await Promise.all(promises)).filter(feed => feed !== null);
+
+    let allItems = [];
+    for (const feed of feeds) {
+        if (feed && feed.items) {
+            allItems.push(...feed.items);
+        }
+    }
+
+    // Sort all items by date, newest first
+    allItems.sort((a, b) => new Date(b.isoDate) - new Date(a.isoDate));
+    console.log(`[RSS] Successfully fetched ${allItems.length} news items`);
+    return allItems;
+}
+
+/**
+ * Posts an article to a Discord channel with reactions
+ * @param {Object} item - RSS feed item
+ * @param {Object} channel - Discord channel
+ * @param {Array} mentionUsers - Users to mention (optional)
+ * @returns {boolean} - Success status
+ */
+async function postArticle(item, channel, mentionUsers = []) {
+    try {
+        console.log(`[POST] Posting article: "${item.title}"`);
+        const description = (item.contentSnippet || item.content || '')
+            .replace(/<[^>]*>?/gm, '')
+            .substring(0, 1024);
+
+        const category = categorizeNews(item);
+        const source = item.link.split('/')[2];
+
+        const newsEmbed = new EmbedBuilder()
+            .setColor('#0099ff')
+            .setTitle(item.title)
+            .setURL(item.link)
+            .setDescription(description)
+            .addFields(
+                { name: '📰 Quelle', value: source, inline: true },
+                { name: '🏷️ Kategorie', value: category.toUpperCase(), inline: true }
+            )
+            .setTimestamp(new Date(item.isoDate))
+            .setFooter({ text: 'Simracing News Bot' });
+
+        let content = '';
+        if (mentionUsers.length > 0) {
+            content = `🔔 ${mentionUsers.map(id => `<@${id}>`).join(', ')} - Neue News zu deinen Favoriten!`;
+        }
+
+        const message = await channel.send({
+            content: content || undefined,
+            embeds: [newsEmbed]
+        });
+
+        // Add reaction emojis for voting
+        await message.react('🔥');
+        await message.react('👍');
+        await message.react('👎');
+
+        // Update stats
+        config.lastPostedGuid = item.guid;
+        config.newsStats.totalPosted++;
+        config.newsStats.sourceStats[source] = (config.newsStats.sourceStats[source] || 0) + 1;
+        config.newsStats.categoryStats[category] = (config.newsStats.categoryStats[category] || 0) + 1;
+        saveConfig();
+
+        console.log('[POST] Successfully posted article and updated stats');
+        return true;
+    } catch (error) {
+        console.error('[POST] Error in postArticle:', error);
+        return false;
+    }
+}
+
+/**
+ * Daily cron job to send relevant news
+ */
+async function sendRelevantNews(channel) {
+    console.log('[CRON] Running daily relevance-based news job...');
+    const allItems = await getAllFeedItems();
+    if (allItems.length === 0) {
+        console.log('[CRON] No news items found');
+        return false;
+    }
+
+    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const recentItems = allItems.filter(item => new Date(item.isoDate) > twentyFourHoursAgo);
+
+    if (recentItems.length === 0) {
+        console.log('[CRON] No recent news found in the last 24 hours');
+        return false;
+    }
+
+    // Find users to notify based on their preferences
+    const usersToNotify = [];
+    for (const [userId, prefs] of Object.entries(config.userPreferences)) {
+        if (prefs.favoriteGames && prefs.favoriteGames.length > 0) {
+            const matchingItem = recentItems.find(item => matchesFavoriteGames(item, prefs.favoriteGames));
+            if (matchingItem) {
+                usersToNotify.push(userId);
+            }
+        }
+    }
+
+    // Categorize items by priority
+    const priorityKeywords = ['update', 'patch', 'dlc', 'release', 'announcement'];
+    const priorityItems = recentItems.filter(item =>
+        priorityKeywords.some(keyword => item.title.toLowerCase().includes(keyword))
+    );
+
+    const bestItem = priorityItems.length > 0 ? priorityItems[0] : recentItems[0];
+
+    if (bestItem.guid === config.lastPostedGuid) {
+        console.log('[CRON] Most relevant news was already posted. Skipping.');
+        return false;
+    }
+
+    // Check if this news matches any user's favorites
+    const relevantUsers = [];
+    for (const [userId, prefs] of Object.entries(config.userPreferences)) {
+        if (prefs.notifications && matchesFavoriteGames(bestItem, prefs.favoriteGames)) {
+            relevantUsers.push(userId);
+        }
+    }
+
+    return await postArticle(bestItem, channel, relevantUsers);
+}
+
+/**
+ * Command to fetch next best unread news
+ */
+async function sendNextBestNews(channel, userId = null) {
+    console.log('[COMMAND] Fetching next best news...');
+    const allItems = await getAllFeedItems();
+    if (allItems.length === 0) return false;
+
+    // If user has preferences, prioritize their favorite games
+    let nextBestItem = null;
+    if (userId && config.userPreferences[userId]?.favoriteGames?.length > 0) {
+        const userPrefs = config.userPreferences[userId];
+        nextBestItem = allItems.find(item =>
+            item.guid !== config.lastPostedGuid &&
+            matchesFavoriteGames(item, userPrefs.favoriteGames)
+        );
+    }
+
+    // Fallback to any unread article
+    if (!nextBestItem) {
+        nextBestItem = allItems.find(item => item.guid !== config.lastPostedGuid);
+    }
+
+    if (!nextBestItem) {
+        console.log('[COMMAND] No new, unread articles found');
+        return false;
+    }
+
+    return await postArticle(nextBestItem, channel);
+}
+
+/**
+ * Gets top news from the last 24 hours
+ */
+async function getTopNews(limit = 5) {
+    console.log(`[TOP-NEWS] Fetching top ${limit} news from last 24h...`);
+    const allItems = await getAllFeedItems();
+    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const recentItems = allItems.filter(item => new Date(item.isoDate) > twentyFourHoursAgo);
+
+    return recentItems.slice(0, limit);
+}
+
+// --- Bot Lifecycle ---
+client.once('ready', () => {
+    console.log(`✅ [BOT] Logged in as ${client.user.tag}!`);
+    console.log(`[BOT] Bot ID: ${client.user.id}`);
+    console.log(`[BOT] Server count: ${client.guilds.cache.size}`);
+
+    // Convert configured time to cron format with timezone support
+    const [hour, minute] = config.dailyCronTime.split(':');
+    const cronExpression = `${minute} ${hour} * * *`;
+
+    console.log(`[CRON] Scheduling daily news job at ${config.dailyCronTime} (${config.timezone})`);
+    console.log(`[CRON] Cron expression: ${cronExpression}`);
+    console.log(`[CRON] Current time in ${config.timezone}: ${moment.tz(config.timezone).format('YYYY-MM-DD HH:mm:ss')}`);
+
+    cron.schedule(cronExpression, async () => {
+        const now = moment.tz(config.timezone);
+        console.log(`[CRON] Daily news job triggered at ${now.format('YYYY-MM-DD HH:mm:ss')} (${config.timezone})`);
+
+        if (!config.newsChannelId) {
+            console.log('[CRON] News channel not set. Skipping daily news.');
+            return;
+        }
+
+        try {
+            const channel = await client.channels.fetch(config.newsChannelId);
+            if (channel) {
+                await sendRelevantNews(channel);
+            } else {
+                console.error('[CRON] Could not fetch news channel');
+            }
+        } catch (error) {
+            console.error('[CRON] Error in daily news job:', error);
+        }
+    }, {
+        timezone: config.timezone
+    });
+
+    console.log('✅ [BOT] Bot is ready and cron job is scheduled!');
+});
+
+// --- Command Handler ---
+client.on('interactionCreate', async interaction => {
+    if (!interaction.isCommand() && !interaction.isStringSelectMenu()) return;
+
+    // Handle Select Menu Interactions
+    if (interaction.isStringSelectMenu()) {
+        if (interaction.customId === 'favorite_games') {
+            const userId = interaction.user.id;
+            const selectedGames = interaction.values;
+
+            if (!config.userPreferences[userId]) {
+                config.userPreferences[userId] = {};
+            }
+
+            config.userPreferences[userId].favoriteGames = selectedGames;
+            config.userPreferences[userId].notifications = true;
+            saveConfig();
+
+            await interaction.reply({
+                content: `✅ Deine Lieblingsspiele wurden gespeichert: ${selectedGames.join(', ')}\n🔔 Du erhältst jetzt Benachrichtigungen für News zu diesen Spielen!`,
+                ephemeral: true
+            });
+        }
+        return;
+    }
+
+    const { commandName } = interaction;
+
+    try {
+        // /setchannel - Set news channel
+        if (commandName === 'setchannel') {
+            const channel = interaction.options.getChannel('channel');
+            if (!channel || channel.type !== ChannelType.GuildText) {
+                return interaction.reply({ content: '❌ Bitte wähle einen Textkanal.', ephemeral: true });
+            }
+            config.newsChannelId = channel.id;
+            saveConfig();
+            await interaction.reply({
+                content: `✅ Der Kanal für die täglichen Nachrichten wurde auf <#${channel.id}> gesetzt.`,
+                ephemeral: true
+            });
+        }
+
+        // /jetzt-news - Get next best news
+        else if (commandName === 'jetzt-news') {
+            await interaction.deferReply();
+            const success = await sendNextBestNews(interaction.channel, interaction.user.id);
+            if (success) {
+                await interaction.editReply({ content: '✅ Hier ist die nächste ungelesene Nachricht:' });
+            } else {
+                await interaction.editReply({ content: '❌ Ich konnte leider keine neuen, ungelesenen Nachrichten finden.' });
+            }
+        }
+
+        // /news-uebersicht - Top 5 news from last 24h
+        else if (commandName === 'news-uebersicht') {
+            await interaction.deferReply();
+            const topNews = await getTopNews(5);
+
+            if (topNews.length === 0) {
+                return interaction.editReply({ content: '❌ Keine News in den letzten 24 Stunden gefunden.' });
+            }
+
+            const embed = new EmbedBuilder()
+                .setColor('#0099ff')
+                .setTitle('📰 Top News der letzten 24 Stunden')
+                .setDescription('Hier sind die aktuellsten Simracing News:')
+                .setTimestamp();
+
+            topNews.forEach((item, index) => {
+                const category = categorizeNews(item);
+                const source = item.link.split('/')[2];
+                embed.addFields({
+                    name: `${index + 1}. ${item.title}`,
+                    value: `🏷️ ${category} | 📰 ${source}\n🔗 [Artikel lesen](${item.link})`
+                });
+            });
+
+            await interaction.editReply({ embeds: [embed] });
+        }
+
+        // /favoriten - Set favorite games
+        else if (commandName === 'favoriten') {
+            const selectMenu = new StringSelectMenuBuilder()
+                .setCustomId('favorite_games')
+                .setPlaceholder('Wähle deine Lieblingsspiele')
+                .setMinValues(1)
+                .setMaxValues(Math.min(config.availableGames.length, 10))
+                .addOptions(
+                    config.availableGames.map(game => ({
+                        label: game,
+                        value: game,
+                        description: `Benachrichtigungen für ${game}`
+                    }))
+                );
+
+            const row = new ActionRowBuilder().addComponents(selectMenu);
+
+            const currentPrefs = config.userPreferences[interaction.user.id];
+            let message = '🎮 Wähle deine Lieblingsspiele aus, um personalisierte News zu erhalten:';
+            if (currentPrefs?.favoriteGames?.length > 0) {
+                message += `\n\n**Aktuelle Favoriten:** ${currentPrefs.favoriteGames.join(', ')}`;
+            }
+
+            await interaction.reply({
+                content: message,
+                components: [row],
+                ephemeral: true
+            });
+        }
+
+        // /benachrichtigungen - Toggle notifications
+        else if (commandName === 'benachrichtigungen') {
+            const userId = interaction.user.id;
+            const enable = interaction.options.getBoolean('aktivieren');
+
+            if (!config.userPreferences[userId]) {
+                config.userPreferences[userId] = { notifications: enable };
+            } else {
+                config.userPreferences[userId].notifications = enable;
+            }
+            saveConfig();
+
+            const status = enable ? 'aktiviert ✅' : 'deaktiviert ❌';
+            await interaction.reply({
+                content: `Benachrichtigungen wurden ${status}`,
+                ephemeral: true
+            });
+        }
+
+        // /stats - Show statistics
+        else if (commandName === 'stats') {
+            const stats = config.newsStats;
+            const embed = new EmbedBuilder()
+                .setColor('#0099ff')
+                .setTitle('📊 Bot Statistiken')
+                .addFields(
+                    { name: '📰 Insgesamt gepostet', value: stats.totalPosted.toString(), inline: true },
+                    { name: '👥 Registrierte Nutzer', value: Object.keys(config.userPreferences).length.toString(), inline: true },
+                    { name: '⏰ Zeitzone', value: config.timezone, inline: true }
+                )
+                .setTimestamp();
+
+            // Top sources
+            const topSources = Object.entries(stats.sourceStats)
+                .sort(([,a], [,b]) => b - a)
+                .slice(0, 5);
+
+            if (topSources.length > 0) {
+                embed.addFields({
+                    name: '📈 Top Quellen',
+                    value: topSources.map(([source, count]) => `${source}: ${count}`).join('\n')
+                });
+            }
+
+            // Category distribution
+            const categories = Object.entries(stats.categoryStats)
+                .sort(([,a], [,b]) => b - a);
+
+            if (categories.length > 0) {
+                embed.addFields({
+                    name: '🏷️ Kategorien',
+                    value: categories.map(([cat, count]) => `${cat}: ${count}`).join('\n')
+                });
+            }
+
+            await interaction.reply({ embeds: [embed], ephemeral: true });
+        }
+
+        // /meine-einstellungen - Show user settings
+        else if (commandName === 'meine-einstellungen') {
+            const userId = interaction.user.id;
+            const prefs = config.userPreferences[userId] || {};
+
+            const embed = new EmbedBuilder()
+                .setColor('#0099ff')
+                .setTitle('⚙️ Deine Einstellungen')
+                .addFields(
+                    {
+                        name: '🎮 Lieblingsspiele',
+                        value: prefs.favoriteGames?.length > 0 ? prefs.favoriteGames.join(', ') : 'Keine gesetzt',
+                        inline: false
+                    },
+                    {
+                        name: '🔔 Benachrichtigungen',
+                        value: prefs.notifications ? 'Aktiviert ✅' : 'Deaktiviert ❌',
+                        inline: true
+                    }
+                )
+                .setTimestamp();
+
+            await interaction.reply({ embeds: [embed], ephemeral: true });
+        }
+
+        // /zeitzone - Set timezone
+        else if (commandName === 'zeitzone') {
+            if (!interaction.member.permissions.has('Administrator')) {
+                return interaction.reply({
+                    content: '❌ Nur Administratoren können die Zeitzone ändern.',
+                    ephemeral: true
+                });
+            }
+
+            const timezone = interaction.options.getString('zeitzone');
+
+            // Validate timezone
+            if (!moment.tz.zone(timezone)) {
+                return interaction.reply({
+                    content: `❌ Ungültige Zeitzone: ${timezone}\nBeispiele: Europe/Berlin, America/New_York, Asia/Tokyo`,
+                    ephemeral: true
+                });
+            }
+
+            config.timezone = timezone;
+            saveConfig();
+
+            const currentTime = moment.tz(timezone).format('YYYY-MM-DD HH:mm:ss');
+            await interaction.reply({
+                content: `✅ Zeitzone wurde auf **${timezone}** gesetzt.\n⏰ Aktuelle Zeit: ${currentTime}`,
+                ephemeral: true
+            });
+        }
+
+        // /cron-zeit - Set daily cron time
+        else if (commandName === 'cron-zeit') {
+            if (!interaction.member.permissions.has('Administrator')) {
+                return interaction.reply({
+                    content: '❌ Nur Administratoren können die Cron-Zeit ändern.',
+                    ephemeral: true
+                });
+            }
+
+            const time = interaction.options.getString('zeit');
+
+            // Validate time format (HH:MM)
+            if (!/^([0-1][0-9]|2[0-3]):[0-5][0-9]$/.test(time)) {
+                return interaction.reply({
+                    content: '❌ Ungültiges Zeitformat. Bitte verwende HH:MM (z.B. 09:00)',
+                    ephemeral: true
+                });
+            }
+
+            config.dailyCronTime = time;
+            saveConfig();
+
+            await interaction.reply({
+                content: `✅ Tägliche News werden jetzt um **${time}** (${config.timezone}) gepostet.\n⚠️ Bitte starte den Bot neu, damit die Änderung wirksam wird.`,
+                ephemeral: true
+            });
+        }
+
+        // /hilfe - Help command
+        else if (commandName === 'hilfe') {
+            const helpEmbed = new EmbedBuilder()
+                .setColor('#0099ff')
+                .setTitle('📖 Hilfe & Befehle')
+                .setDescription('Hier sind alle verfügbaren Befehle des Simracing News Bots:')
+                .addFields(
+                    {
+                        name: '📰 News Befehle',
+                        value: '`/jetzt-news` - Holt die nächste ungelesene News\n`/news-uebersicht` - Zeigt Top 5 News der letzten 24h',
+                        inline: false
+                    },
+                    {
+                        name: '🎮 Personalisierung',
+                        value: '`/favoriten` - Setze deine Lieblingsspiele\n`/benachrichtigungen` - Aktiviere/Deaktiviere Mentions\n`/meine-einstellungen` - Zeige deine Einstellungen',
+                        inline: false
+                    },
+                    {
+                        name: '📊 Statistiken & Info',
+                        value: '`/stats` - Zeigt Bot-Statistiken\n`/hilfe` - Zeigt diese Hilfe',
+                        inline: false
+                    },
+                    {
+                        name: '⚙️ Admin Befehle',
+                        value: '`/setchannel` - Setze den News-Kanal\n`/zeitzone` - Setze die Zeitzone\n`/cron-zeit` - Setze die tägliche News-Zeit',
+                        inline: false
+                    }
+                )
+                .setFooter({ text: 'Simracing News Bot | Made with ❤️' })
+                .setTimestamp();
+
+            await interaction.reply({ embeds: [helpEmbed], ephemeral: true });
+        }
+
+    } catch (error) {
+        console.error(`[ERROR] Error handling command '${commandName}':`, error);
+
+        const errorMessage = '❌ Es ist ein Fehler aufgetreten. Bitte versuche es später erneut.';
+
+        if (interaction.deferred) {
+            await interaction.editReply({ content: errorMessage });
+        } else if (!interaction.replied) {
+            await interaction.reply({ content: errorMessage, ephemeral: true });
+        }
+    }
+});
+
+// --- Error Handling ---
+client.on('error', error => {
+    console.error('[BOT] Discord client error:', error);
+});
+
+process.on('unhandledRejection', error => {
+    console.error('[PROCESS] Unhandled promise rejection:', error);
+});
+
+process.on('SIGINT', () => {
+    console.log('\n[BOT] Shutting down gracefully...');
+    saveConfig();
+    client.destroy();
+    process.exit(0);
+});
+
+process.on('SIGTERM', () => {
+    console.log('\n[BOT] Shutting down gracefully...');
+    saveConfig();
+    client.destroy();
+    process.exit(0);
+});
+
+// --- Login ---
+console.log('[BOT] Starting bot...');
+client.login(process.env.DISCORD_TOKEN).catch(error => {
+    console.error('[BOT] Failed to login:', error);
+    process.exit(1);
+});
