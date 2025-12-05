@@ -29,6 +29,10 @@ const commands = [
                 .setDescription('Zeit im Format HH:MM (z.B. 09:00)')
                 .setRequired(true)),
 
+    new SlashCommandBuilder()
+        .setName('setup-roles')
+        .setDescription('[Admin] Erstellt das Rollen-Auswahl-Menü im aktuellen Kanal.'),
+
     // News Commands
     new SlashCommandBuilder()
         .setName('jetzt-news')

@@ -1,5 +1,5 @@
 const fs = require('fs');
-const { Client, GatewayIntentBits, EmbedBuilder, ChannelType, ActionRowBuilder, StringSelectMenuBuilder } = require('discord.js');
+const { Client, GatewayIntentBits, EmbedBuilder, ChannelType, ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle, PermissionsBitField } = require('discord.js');
 const cron = require('node-cron');
 const Parser = require('rss-parser');
 const moment = require('moment-timezone');
@@ -11,8 +11,48 @@ const client = new Client({
         GatewayIntentBits.GuildMessages,
         GatewayIntentBits.MessageContent,
         GatewayIntentBits.GuildMessageReactions,
+        GatewayIntentBits.GuildMembers, // Required for role management
     ]
 });
+
+// --- Role Configuration ---
+const ROLE_CONFIG = [
+    {
+        category: "🏎️ Simulations",
+        roles: [
+            { label: "iRacing", emoji: "🏎️" },
+            { label: "ACC", emoji: "🏁" },
+            { label: "Assetto Corsa", emoji: "🚗" },
+            { label: "Rally / Dirt", emoji: "🌲" },
+            { label: "F1", emoji: "🏎️" },
+            { label: "Le Mans Ultimate", emoji: "⏱️" },
+            { label: "BeamNG", emoji: "💥" },
+            { label: "RaceRoom", emoji: "🏁" },
+            { label: "Truck Sim", emoji: "🚛" }
+        ]
+    },
+    {
+        category: "⚙️ Hardware Setup",
+        roles: [
+            { label: "VR User", emoji: "🥽" },
+            { label: "Triple Screen", emoji: "🖥️" },
+            { label: "Ultrawide / Single", emoji: "📺" },
+            { label: "Motion Rig", emoji: "🎢" },
+            { label: "Haptics / Shaker", emoji: "🔊" },
+            { label: "Aluminium Rig", emoji: "🔩" },
+            { label: "DIY Rig", emoji: "🪵" }
+        ]
+    },
+    {
+        category: "🐻 Community & Skills",
+        roles: [
+            { label: "DIY Enthusiast", emoji: "🛠️" },
+            { label: "Livery Designer", emoji: "🎨" },
+            { label: "Content Creator", emoji: "📹" },
+            { label: "Engineer", emoji: "🔧" }
+        ]
+    }
+];
 
 const parser = new Parser();
 const CONFIG_PATH = './config.json';
@@ -337,7 +377,40 @@ client.once('ready', () => {
 
 // --- Command Handler ---
 client.on('interactionCreate', async interaction => {
-    if (!interaction.isCommand() && !interaction.isStringSelectMenu()) return;
+    if (!interaction.isCommand() && !interaction.isStringSelectMenu() && !interaction.isButton()) return;
+
+    // Handle Button Interactions (Roles)
+    if (interaction.isButton()) {
+        const customId = interaction.customId;
+        if (customId.startsWith('role_')) {
+            await interaction.deferReply({ ephemeral: true });
+            const roleId = customId.replace('role_', '');
+            const role = interaction.guild.roles.cache.get(roleId);
+
+            if (!role) {
+                return interaction.editReply({ content: '❌ Diese Rolle wurde nicht gefunden (vielleicht gelöscht?).' });
+            }
+
+            const member = interaction.member;
+            // Fetch member to ensure roles are up to date
+            const fetchedMember = await interaction.guild.members.fetch(member.id);
+            const hasRole = fetchedMember.roles.cache.has(roleId);
+
+            try {
+                if (hasRole) {
+                    await fetchedMember.roles.remove(role);
+                    await interaction.editReply({ content: `➖ Rolle **${role.name}** entfernt.` });
+                } else {
+                    await fetchedMember.roles.add(role);
+                    await interaction.editReply({ content: `➕ Rolle **${role.name}** hinzugefügt!` });
+                }
+            } catch (error) {
+                console.error('[ROLES] Error changing role:', error);
+                await interaction.editReply({ content: '❌ Fehler: Ich habe nicht genug Rechte, um dir diese Rolle zu geben. Bitte prüfe meine Bot-Position.' });
+            }
+        }
+        return;
+    }
 
     // Handle Select Menu Interactions
     if (interaction.isStringSelectMenu()) {
@@ -584,6 +657,79 @@ client.on('interactionCreate', async interaction => {
                 content: `✅ Tägliche News werden jetzt um **${time}** (${config.timezone}) gepostet.\n⚠️ Bitte starte den Bot neu, damit die Änderung wirksam wird.`,
                 ephemeral: true
             });
+        }
+
+        // /setup-roles - Initialize role menu
+        else if (commandName === 'setup-roles') {
+            if (!interaction.member.permissions.has('Administrator')) {
+                return interaction.reply({
+                    content: '❌ Nur Administratoren können dieses Menü erstellen.',
+                    ephemeral: true
+                });
+            }
+
+            await interaction.reply({ content: '⏳ Richte Rollen ein...', ephemeral: true });
+            const guild = interaction.guild;
+            const existingRoles = await guild.roles.fetch();
+
+            // 1. Ensure roles exist and get their IDs
+            for (const cat of ROLE_CONFIG) {
+                for (const roleDef of cat.roles) {
+                    let role = existingRoles.find(r => r.name.toLowerCase() === roleDef.label.toLowerCase());
+                    if (!role) {
+                        try {
+                            role = await guild.roles.create({
+                                name: roleDef.label,
+                                color: 0x3498db, // Blue
+                                reason: 'Bot Setup: Community Roles'
+                            });
+                        } catch (e) {
+                            console.error(`[SETUP] Failed to create role ${roleDef.label}:`, e);
+                        }
+                    }
+                    if (role) roleDef.id = role.id;
+                }
+            }
+
+            // 2. Post menu
+            const embed = new EmbedBuilder()
+                .setTitle('Choose your Roles / Wähle deine Rollen')
+                .setDescription('Click the buttons below to assign yourself roles. This helps others to know what you are driving!\n\nKlicke auf die Buttons, um dir Rollen zu geben. So sehen andere, was du fährst!')
+                .setColor('#0099ff')
+                .setFooter({ text: 'Grizzly Simgineering Bot' });
+
+            await interaction.channel.send({ embeds: [embed] });
+
+            for (const cat of ROLE_CONFIG) {
+                const rows = [];
+                let currentRow = new ActionRowBuilder();
+                let count = 0;
+
+                for (const roleDef of cat.roles) {
+                    if (!roleDef.id) continue;
+
+                    const btn = new ButtonBuilder()
+                        .setCustomId(`role_${roleDef.id}`)
+                        .setLabel(roleDef.label)
+                        .setStyle(ButtonStyle.Secondary);
+
+                    if (roleDef.emoji) btn.setEmoji(roleDef.emoji);
+
+                    currentRow.addComponents(btn);
+                    count++;
+
+                    if (count % 5 === 0 || count === cat.roles.length) {
+                        rows.push(currentRow);
+                        currentRow = new ActionRowBuilder();
+                    }
+                }
+
+                if (rows.length > 0) {
+                    await interaction.channel.send({ content: `**${cat.category}**`, components: rows });
+                }
+            }
+
+            await interaction.editReply({ content: '✅ Rollen-Menü wurde erstellt!' });
         }
 
         // /hilfe - Help command
