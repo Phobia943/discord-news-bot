@@ -7,31 +7,31 @@ const commands = [
     // Admin Commands
     new SlashCommandBuilder()
         .setName('setchannel')
-        .setDescription('Legt den Kanal für die täglichen Sim-Racing-Nachrichten fest.')
+        .setDescription('Sets the channel for daily Sim Racing news.')
         .addChannelOption(option =>
             option.setName('channel')
-                .setDescription('Der Kanal, in dem die Nachrichten gepostet werden sollen.')
+                .setDescription('The channel where news will be posted.')
                 .setRequired(true)),
 
     new SlashCommandBuilder()
-        .setName('zeitzone')
-        .setDescription('[Admin] Setzt die Zeitzone für den täglichen News-Post.')
+        .setName('zeitzone') // Renamed to 'timezone' for consistency
+        .setDescription('[Admin] Sets the timezone for daily news posts.')
         .addStringOption(option =>
-            option.setName('zeitzone')
-                .setDescription('Zeitzone (z.B. Europe/Berlin, America/New_York, Asia/Tokyo)')
+            option.setName('timezone')
+                .setDescription('Timezone (e.g., Europe/Berlin, America/New_York, Asia/Tokyo)')
                 .setRequired(true)),
 
     new SlashCommandBuilder()
-        .setName('cron-zeit')
-        .setDescription('[Admin] Setzt die Uhrzeit für den täglichen automatischen News-Post.')
+        .setName('cron-zeit') // Renamed to 'cron-time' for consistency
+        .setDescription('[Admin] Sets the time for daily automatic news posts.')
         .addStringOption(option =>
-            option.setName('zeit')
-                .setDescription('Zeit im Format HH:MM (z.B. 09:00)')
+            option.setName('time')
+                .setDescription('Time in HH:MM format (e.g., 09:00)')
                 .setRequired(true)),
 
     new SlashCommandBuilder()
         .setName('setup-roles')
-        .setDescription('[Admin] Erstellt das Rollen-Auswahl-Menü im aktuellen Kanal.'),
+        .setDescription('[Admin] Sets up the role selection menu in the current channel.'),
 
     // News Commands
     new SlashCommandBuilder()

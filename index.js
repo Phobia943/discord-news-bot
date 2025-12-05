@@ -70,8 +70,26 @@ let config = {
         sourceStats: {},
         categoryStats: {}
     },
-    availableGames: [],
-    newsCategories: {}
+    availableGames: [
+        "iRacing",
+        "Assetto Corsa Competizione",
+        "rFactor 2",
+        "Automobilista 2",
+        "RaceRoom Racing Experience",
+        "Gran Turismo",
+        "Forza Motorsport",
+        "Le Mans Ultimate",
+        "F1 23",
+        "Project Cars"
+    ],
+    newsCategories: {
+        "update": ["update", "patch", "hotfix", "bugfix"],
+        "dlc": ["dlc", "content", "expansion", "add-on"],
+        "release": ["release", "launched", "available now", "out now"],
+        "announcement": ["announce", "announcement", "coming soon", "revealed"],
+        "event": ["event", "tournament", "championship", "competition", "race"],
+        "hardware": ["wheel", "pedal", "rig", "hardware", "peripheral"]
+    }
 };
 
 /**
@@ -202,15 +220,15 @@ async function postArticle(item, channel, mentionUsers = []) {
             .setURL(item.link)
             .setDescription(description)
             .addFields(
-                { name: '📰 Quelle', value: source, inline: true },
-                { name: '🏷️ Kategorie', value: category.toUpperCase(), inline: true }
+                { name: '📰 Source', value: source, inline: true },
+                { name: '🏷️ Category', value: category.toUpperCase(), inline: true }
             )
             .setTimestamp(new Date(item.isoDate))
             .setFooter({ text: 'Simracing News Bot' });
 
         let content = '';
         if (mentionUsers.length > 0) {
-            content = `🔔 ${mentionUsers.map(id => `<@${id}>`).join(', ')} - Neue News zu deinen Favoriten!`;
+            content = `🔔 ${mentionUsers.map(id => `<@${id}>`).join(', ')} - New news about your favorites!`;
         }
 
         const message = await channel.send({
@@ -388,7 +406,7 @@ client.on('interactionCreate', async interaction => {
             const role = interaction.guild.roles.cache.get(roleId);
 
             if (!role) {
-                return interaction.editReply({ content: '❌ Diese Rolle wurde nicht gefunden (vielleicht gelöscht?).' });
+                return interaction.editReply({ content: '❌ This role was not found (maybe deleted?).' });
             }
 
             const member = interaction.member;
@@ -399,15 +417,14 @@ client.on('interactionCreate', async interaction => {
             try {
                 if (hasRole) {
                     await fetchedMember.roles.remove(role);
-                    await interaction.editReply({ content: `➖ Rolle **${role.name}** entfernt.` });
-                } else {
-                    await fetchedMember.roles.add(role);
-                    await interaction.editReply({ content: `➕ Rolle **${role.name}** hinzugefügt!` });
-                }
-            } catch (error) {
-                console.error('[ROLES] Error changing role:', error);
-                await interaction.editReply({ content: '❌ Fehler: Ich habe nicht genug Rechte, um dir diese Rolle zu geben. Bitte prüfe meine Bot-Position.' });
-            }
+                                    await interaction.editReply({ content: `➖ Role **${role.name}** removed.` });
+                                } else {
+                                    await fetchedMember.roles.add(role);
+                                    await interaction.editReply({ content: `➕ Role **${role.name}** added!` });
+                                }
+                            } catch (error) {
+                                console.error('[ROLES] Error changing role:', error);
+                                await interaction.editReply({ content: '❌ Error: I do not have sufficient permissions to assign/remove this role. Please check my bot role position (I must be above the roles I manage).' });            }
         }
         return;
     }
@@ -427,7 +444,7 @@ client.on('interactionCreate', async interaction => {
             saveConfig();
 
             await interaction.reply({
-                content: `✅ Deine Lieblingsspiele wurden gespeichert: ${selectedGames.join(', ')}\n🔔 Du erhältst jetzt Benachrichtigungen für News zu diesen Spielen!`,
+                content: `✅ Your favorite games have been saved: ${selectedGames.join(', ')}\n🔔 You will now receive notifications for news about these games!`,
                 ephemeral: true
             });
         }
@@ -441,12 +458,12 @@ client.on('interactionCreate', async interaction => {
         if (commandName === 'setchannel') {
             const channel = interaction.options.getChannel('channel');
             if (!channel || channel.type !== ChannelType.GuildText) {
-                return interaction.reply({ content: '❌ Bitte wähle einen Textkanal.', ephemeral: true });
+                return interaction.reply({ content: '❌ Please select a text channel.', ephemeral: true });
             }
             config.newsChannelId = channel.id;
             saveConfig();
             await interaction.reply({
-                content: `✅ Der Kanal für die täglichen Nachrichten wurde auf <#${channel.id}> gesetzt.`,
+                content: `✅ The channel for daily news has been set to <#${channel.id}>.`,
                 ephemeral: true
             });
         }
@@ -456,9 +473,9 @@ client.on('interactionCreate', async interaction => {
             await interaction.deferReply();
             const success = await sendNextBestNews(interaction.channel, interaction.user.id);
             if (success) {
-                await interaction.editReply({ content: '✅ Hier ist die nächste ungelesene Nachricht:' });
+                await interaction.editReply({ content: '✅ Here is the next unread news item:' });
             } else {
-                await interaction.editReply({ content: '❌ Ich konnte leider keine neuen, ungelesenen Nachrichten finden.' });
+                await interaction.editReply({ content: '❌ I could not find any new, unread news items.' });
             }
         }
 
@@ -468,13 +485,13 @@ client.on('interactionCreate', async interaction => {
             const topNews = await getTopNews(5);
 
             if (topNews.length === 0) {
-                return interaction.editReply({ content: '❌ Keine News in den letzten 24 Stunden gefunden.' });
+                return interaction.editReply({ content: '❌ No news found in the last 24 hours.' });
             }
 
             const embed = new EmbedBuilder()
                 .setColor('#0099ff')
-                .setTitle('📰 Top News der letzten 24 Stunden')
-                .setDescription('Hier sind die aktuellsten Simracing News:')
+                .setTitle('📰 Top News of the Last 24 Hours')
+                .setDescription('Here are the latest Simracing News:')
                 .setTimestamp();
 
             topNews.forEach((item, index) => {
@@ -482,7 +499,7 @@ client.on('interactionCreate', async interaction => {
                 const source = item.link.split('/')[2];
                 embed.addFields({
                     name: `${index + 1}. ${item.title}`,
-                    value: `🏷️ ${category} | 📰 ${source}\n🔗 [Artikel lesen](${item.link})`
+                    value: `🏷️ ${category} | 📰 ${source}\n🔗 [Read Article](${item.link})`
                 });
             });
 
@@ -493,23 +510,23 @@ client.on('interactionCreate', async interaction => {
         else if (commandName === 'favoriten') {
             const selectMenu = new StringSelectMenuBuilder()
                 .setCustomId('favorite_games')
-                .setPlaceholder('Wähle deine Lieblingsspiele')
+                .setPlaceholder('Select your favorite games')
                 .setMinValues(1)
                 .setMaxValues(Math.min(config.availableGames.length, 10))
                 .addOptions(
                     config.availableGames.map(game => ({
                         label: game,
                         value: game,
-                        description: `Benachrichtigungen für ${game}`
+                        description: `Notifications for ${game}`
                     }))
                 );
 
             const row = new ActionRowBuilder().addComponents(selectMenu);
 
             const currentPrefs = config.userPreferences[interaction.user.id];
-            let message = '🎮 Wähle deine Lieblingsspiele aus, um personalisierte News zu erhalten:';
+            let message = '🎮 Select your favorite games to receive personalized news:';
             if (currentPrefs?.favoriteGames?.length > 0) {
-                message += `\n\n**Aktuelle Favoriten:** ${currentPrefs.favoriteGames.join(', ')}`;
+                message += `\n\n**Current Favorites:** ${currentPrefs.favoriteGames.join(', ')}`;
             }
 
             await interaction.reply({
@@ -531,9 +548,9 @@ client.on('interactionCreate', async interaction => {
             }
             saveConfig();
 
-            const status = enable ? 'aktiviert ✅' : 'deaktiviert ❌';
+            const status = enable ? 'enabled ✅' : 'disabled ❌';
             await interaction.reply({
-                content: `Benachrichtigungen wurden ${status}`,
+                content: `Notifications have been ${status}`,
                 ephemeral: true
             });
         }
@@ -543,11 +560,11 @@ client.on('interactionCreate', async interaction => {
             const stats = config.newsStats;
             const embed = new EmbedBuilder()
                 .setColor('#0099ff')
-                .setTitle('📊 Bot Statistiken')
+                .setTitle('📊 Bot Statistics')
                 .addFields(
-                    { name: '📰 Insgesamt gepostet', value: stats.totalPosted.toString(), inline: true },
-                    { name: '👥 Registrierte Nutzer', value: Object.keys(config.userPreferences).length.toString(), inline: true },
-                    { name: '⏰ Zeitzone', value: config.timezone, inline: true }
+                    { name: '📰 Total Posted', value: stats.totalPosted.toString(), inline: true },
+                    { name: '👥 Registered Users', value: Object.keys(config.userPreferences).length.toString(), inline: true },
+                    { name: '⏰ Timezone', value: config.timezone, inline: true }
                 )
                 .setTimestamp();
 
@@ -558,7 +575,7 @@ client.on('interactionCreate', async interaction => {
 
             if (topSources.length > 0) {
                 embed.addFields({
-                    name: '📈 Top Quellen',
+                    name: '📈 Top Sources',
                     value: topSources.map(([source, count]) => `${source}: ${count}`).join('\n')
                 });
             }
@@ -569,7 +586,7 @@ client.on('interactionCreate', async interaction => {
 
             if (categories.length > 0) {
                 embed.addFields({
-                    name: '🏷️ Kategorien',
+                    name: '🏷️ Categories',
                     value: categories.map(([cat, count]) => `${cat}: ${count}`).join('\n')
                 });
             }
@@ -584,16 +601,16 @@ client.on('interactionCreate', async interaction => {
 
             const embed = new EmbedBuilder()
                 .setColor('#0099ff')
-                .setTitle('⚙️ Deine Einstellungen')
+                .setTitle('⚙️ Your Settings')
                 .addFields(
                     {
-                        name: '🎮 Lieblingsspiele',
-                        value: prefs.favoriteGames?.length > 0 ? prefs.favoriteGames.join(', ') : 'Keine gesetzt',
+                        name: '🎮 Favorite Games',
+                        value: prefs.favoriteGames?.length > 0 ? prefs.favoriteGames.join(', ') : 'None set',
                         inline: false
                     },
                     {
-                        name: '🔔 Benachrichtigungen',
-                        value: prefs.notifications ? 'Aktiviert ✅' : 'Deaktiviert ❌',
+                        name: '🔔 Notifications',
+                        value: prefs.notifications ? 'Enabled ✅' : 'Disabled ❌',
                         inline: true
                     }
                 )
@@ -602,21 +619,21 @@ client.on('interactionCreate', async interaction => {
             await interaction.reply({ embeds: [embed], ephemeral: true });
         }
 
-        // /zeitzone - Set timezone
+        // /zeitzone - Set timezone (Command name is 'timezone' in deploy-commands.js)
         else if (commandName === 'zeitzone') {
             if (!interaction.member.permissions.has('Administrator')) {
                 return interaction.reply({
-                    content: '❌ Nur Administratoren können die Zeitzone ändern.',
+                    content: '❌ Only administrators can change the timezone.',
                     ephemeral: true
                 });
             }
 
-            const timezone = interaction.options.getString('zeitzone');
+            const timezone = interaction.options.getString('timezone'); // Option name is 'timezone' now
 
             // Validate timezone
             if (!moment.tz.zone(timezone)) {
                 return interaction.reply({
-                    content: `❌ Ungültige Zeitzone: ${timezone}\nBeispiele: Europe/Berlin, America/New_York, Asia/Tokyo`,
+                    content: `❌ Invalid timezone: ${timezone}\nExamples: Europe/Berlin, America/New_York, Asia/Tokyo`,
                     ephemeral: true
                 });
             }
@@ -626,26 +643,26 @@ client.on('interactionCreate', async interaction => {
 
             const currentTime = moment.tz(timezone).format('YYYY-MM-DD HH:mm:ss');
             await interaction.reply({
-                content: `✅ Zeitzone wurde auf **${timezone}** gesetzt.\n⏰ Aktuelle Zeit: ${currentTime}`,
+                content: `✅ Timezone has been set to **${timezone}**.\n⏰ Current time: ${currentTime}`,
                 ephemeral: true
             });
         }
 
-        // /cron-zeit - Set daily cron time
+        // /cron-zeit - Set daily cron time (Command name is 'cron-time' in deploy-commands.js)
         else if (commandName === 'cron-zeit') {
             if (!interaction.member.permissions.has('Administrator')) {
                 return interaction.reply({
-                    content: '❌ Nur Administratoren können die Cron-Zeit ändern.',
+                    content: '❌ Only administrators can change the cron time.',
                     ephemeral: true
                 });
             }
 
-            const time = interaction.options.getString('zeit');
+            const time = interaction.options.getString('time'); // Option name is 'time' now
 
             // Validate time format (HH:MM)
             if (!/^([0-1][0-9]|2[0-3]):[0-5][0-9]$/.test(time)) {
                 return interaction.reply({
-                    content: '❌ Ungültiges Zeitformat. Bitte verwende HH:MM (z.B. 09:00)',
+                    content: '❌ Invalid time format. Please use HH:MM (e.g., 09:00)',
                     ephemeral: true
                 });
             }
@@ -654,7 +671,7 @@ client.on('interactionCreate', async interaction => {
             saveConfig();
 
             await interaction.reply({
-                content: `✅ Tägliche News werden jetzt um **${time}** (${config.timezone}) gepostet.\n⚠️ Bitte starte den Bot neu, damit die Änderung wirksam wird.`,
+                content: `✅ Daily news time has been set to **${time}** (${config.timezone}).\n⚠️ Please restart the bot for the change to take effect.`,
                 ephemeral: true
             });
         }
@@ -663,12 +680,12 @@ client.on('interactionCreate', async interaction => {
         else if (commandName === 'setup-roles') {
             if (!interaction.member.permissions.has('Administrator')) {
                 return interaction.reply({
-                    content: '❌ Nur Administratoren können dieses Menü erstellen.',
+                    content: '❌ Only administrators can create this menu.',
                     ephemeral: true
                 });
             }
 
-            await interaction.reply({ content: '⏳ Richte Rollen ein...', ephemeral: true });
+            await interaction.reply({ content: '⏳ Setting up roles...', ephemeral: true });
             const guild = interaction.guild;
             const existingRoles = await guild.roles.fetch();
 
@@ -729,34 +746,34 @@ client.on('interactionCreate', async interaction => {
                 }
             }
 
-            await interaction.editReply({ content: '✅ Rollen-Menü wurde erstellt!' });
+            await interaction.editReply({ content: '✅ Role menu has been created!' });
         }
 
         // /hilfe - Help command
         else if (commandName === 'hilfe') {
             const helpEmbed = new EmbedBuilder()
                 .setColor('#0099ff')
-                .setTitle('📖 Hilfe & Befehle')
-                .setDescription('Hier sind alle verfügbaren Befehle des Simracing News Bots:')
+                .setTitle('📖 Help & Commands')
+                .setDescription('Here are all available commands for the Simracing News Bot:')
                 .addFields(
                     {
-                        name: '📰 News Befehle',
-                        value: '`/jetzt-news` - Holt die nächste ungelesene News\n`/news-uebersicht` - Zeigt Top 5 News der letzten 24h',
+                        name: '📰 News Commands',
+                        value: '`/jetzt-news` - Get next unread news\n`/news-uebersicht` - Show top 5 news from last 24h',
                         inline: false
                     },
                     {
-                        name: '🎮 Personalisierung',
-                        value: '`/favoriten` - Setze deine Lieblingsspiele\n`/benachrichtigungen` - Aktiviere/Deaktiviere Mentions\n`/meine-einstellungen` - Zeige deine Einstellungen',
+                        name: '🎮 Personalization',
+                        value: '`/favoriten` - Set your favorite games\n`/benachrichtigungen` - Enable/Disable notifications\n`/meine-einstellungen` - Show your settings',
                         inline: false
                     },
                     {
-                        name: '📊 Statistiken & Info',
-                        value: '`/stats` - Zeigt Bot-Statistiken\n`/hilfe` - Zeigt diese Hilfe',
+                        name: '📊 Statistics & Info',
+                        value: '`/stats` - Show bot statistics\n`/hilfe` - Show this help',
                         inline: false
                     },
                     {
-                        name: '⚙️ Admin Befehle',
-                        value: '`/setchannel` - Setze den News-Kanal\n`/zeitzone` - Setze die Zeitzone\n`/cron-zeit` - Setze die tägliche News-Zeit',
+                        name: '⚙️ Admin Commands',
+                        value: '`/setchannel` - Set the news channel\n`/zeitzone` - Set the timezone\n`/cron-zeit` - Set the daily news time\n`/setup-roles` - Setup the self-assignable roles menu',
                         inline: false
                     }
                 )
@@ -769,7 +786,7 @@ client.on('interactionCreate', async interaction => {
     } catch (error) {
         console.error(`[ERROR] Error handling command '${commandName}':`, error);
 
-        const errorMessage = '❌ Es ist ein Fehler aufgetreten. Bitte versuche es später erneut.';
+        const errorMessage = '❌ An error occurred. Please try again later.';
 
         if (interaction.deferred) {
             await interaction.editReply({ content: errorMessage });
